@@ -1,6 +1,6 @@
 {
   "name": "nonstop2k-manager",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Nonstop2k Manager — общая очередь музыкального производства",
   "main": "src/main.cjs",
   "author": "Nonstop2k",

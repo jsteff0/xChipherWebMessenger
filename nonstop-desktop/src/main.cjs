@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,dialog,shell,safeStorage}=require('electron');
+const {app,BrowserWindow,ipcMain,dialog,shell,safeStorage,clipboard}=require('electron');
 const fs=require('node:fs');const fsp=require('node:fs/promises');const path=require('node:path');const crypto=require('node:crypto');const os=require('node:os');
 const {createServer,Client}=require('./server.cjs');const {Worker}=require('./worker.cjs');const {Trello}=require('./trello.cjs');const {Notion,document}=require('./notion.cjs');const {schedule,models,BOARD}=require('./domain.cjs');const {rootedPath,sha256}=require('./files.cjs');const {connectGoogle,readNotices}=require('./gmail.cjs');
 const smoke=process.argv.includes('--smoke-test');if(smoke)app.setPath('userData',path.resolve(process.env.NONSTOP_SMOKE_DIR||'./.smoke'));
@@ -31,6 +31,15 @@ async function start(){
   const seed=JSON.parse(await fsp.readFile(path.join(__dirname,'../data/trello-snapshot.json'),'utf8'));
   // The local bearer is ephemeral. It never leaves this application process.
   const localToken=crypto.randomBytes(32).toString('hex');local=await createServer({file:path.join(dir,'queue.sqlite'),token:localToken,seed});client=new Client(local.url,localToken);local.client=client;
+  const profileArg=process.argv.find(x=>x.startsWith('--connection-profile='));
+  if(profileArg){
+    const profilePath=path.resolve(profileArg.slice('--connection-profile='.length));
+    const stat=await fsp.stat(profilePath);if(stat.size>8192)throw new Error('Файл подключения слишком большой');
+    const profile=JSON.parse(await fsp.readFile(profilePath,'utf8'));
+    if(typeof profile.token!=='string'||profile.token.length<32||profile.token.length>256)throw new Error('Неверный файл подключения');
+    const remote=new Client(profile.url,profile.token);await remote.call('/snapshot');
+    await saveSecrets({coordinatorToken:profile.token});settings.serverUrl=remote.url;await persistSettings();
+  }
   if(settings.serverUrl&&secrets.coordinatorToken)client=new Client(settings.serverUrl,secrets.coordinatorToken);
   win=new BrowserWindow({width:1320,height:900,minWidth:1080,minHeight:720,backgroundColor:'#101315',title:'Nonstop2k Manager',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
@@ -44,6 +53,8 @@ async function start(){
       if(typeof a.workerId==='string'&&a.workerId.trim())settings.workerId=a.workerId.trim().slice(0,100);
       settings.autoWorker=!!a.autoWorker;settings.autoGmail=!!a.autoGmail;settings.autoTrello=!!a.autoTrello;await persistSettings();setupLoops();return safeSettings();},
     connectServer:async a=>{if(worker?.running)throw new Error('Дождись завершения задачи');const next=new Client(a.url,a.token||secrets.coordinatorToken);await next.call('/snapshot');await saveSecrets({coordinatorToken:a.token||secrets.coordinatorToken});settings.serverUrl=next.url;client=next;await persistSettings();return safeSettings();},
+    copyServerKey:()=>{if(!settings.serverUrl||!secrets.coordinatorToken)throw new Error('Сначала подключись к общей очереди');clipboard.writeText(secrets.coordinatorToken);return {copied:true};},
+    openWorkspace:async()=>{if(!settings.serverUrl)throw new Error('Сначала подключись к общей очереди');const url=new URL(settings.serverUrl);url.pathname=url.pathname.replace(/\/api\/?$/,'');await shell.openExternal(url.href);return {ok:true};},
     localServer:async()=>{if(worker?.running)throw new Error('Дождись завершения задачи');settings.serverUrl='';client=local.client;await persistSettings();return safeSettings();},
     pickRoot:async()=>{if(worker?.running)throw new Error('Дождись завершения задачи');const r=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']});if(!r.canceled){settings.root=r.filePaths[0];await persistSettings();}return safeSettings();},
     pickYtdlp:async()=>{const r=await dialog.showOpenDialog(win,{properties:['openFile']});if(!r.canceled){settings.ytDlp=r.filePaths[0];await persistSettings();}return safeSettings();},

@@ -44,3 +44,5 @@ async function batch(stage){let count=0,skipped=0;for(const t of state.tracks.fi
 bind('#downloadQueue',()=>batch('download'));bind('#separateDownloaded',()=>batch('separate'));
 
 $('#revisionForm').onsubmit=e=>{e.preventDefault();action($('#revisionForm button'),async()=>{const r=await call('recordRevision',{trackId:$('#revisionTrack').value,note:$('#revisionNote').value,sourceEvent:$('#revisionSource').value||crypto.randomUUID()});$('#revisionNote').value='';$('#revisionSource').value='';await refresh();status(r.warning||'Ревизия записана в Notion. График песен пересчитан.');});};
+
+bind('#copyServerKey',async()=>{await call('copyServerKey');status('Ключ скопирован. Вставь его только на своём сайте или во втором приложении.');});bind('#openWorkspace',()=>call('openWorkspace'));
