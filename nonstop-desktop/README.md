@@ -1,4 +1,4 @@
-# Nonstop2k Manager 0.1.1
+# Nonstop2k Manager 0.1.2
 
 Приложение для macOS (Apple Silicon) и Windows x64, общая очередь, отдельный закрытый раздел существующего сайта xCipher. Общий API размещён на Vercel, отдельные базы Neon Free используются для production и preview. Доступы MVSEP, Trello, Notion и Gmail вводятся в приложении.
 
@@ -60,3 +60,5 @@ Mac-приложение реально запущено: 11 карточек о
 - [Vercel runtimes](https://vercel.com/docs/functions/runtimes), [Postgres](https://vercel.com/docs/marketplace-storage) — функции и внешняя база.
 - [Gmail push](https://developers.google.com/workspace/gmail/api/guides/push) — будущий вариант через Pub/Sub, а не текущий режим проверки.
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23) — встроенные бинарники; SHA-256 сверен с официальным файлом, лицензии прилагаются.
+
+Папка загрузок и папка проектов выбираются отдельно. После разделения проверенные результаты копируются в «папка проектов / название песни / Stems / задача / алгоритм». Существующие аудиофайлы и FL Studio проекты не заменяются; служебные копии остаются для восстановления без повторного MVSEP. Для серверного worker отдельная папка проектов задаётся NONSTOP_OUTPUT_PROJECTS.

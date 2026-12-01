@@ -2,6 +2,7 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const {spawn}=require('node:child_process');
 const {rootedPath,sha256,atomicJson,publicUrl,download,verifyManifest}=require('./files.cjs');
+const {publishStems}=require('./projects.cjs');
 const MVSEP='https://mvsep.com/api';
 class MVSEPClient {
   constructor(token,{fetchImpl=fetch}={}){this.token=token;this.fetch=fetchImpl;}
@@ -23,7 +24,7 @@ async function mediaDownload(url,targetDir,ytDlp,signal){
   const files=(await fs.readdir(targetDir)).filter(x=>/^original\.(m4a|mp3|wav|flac|ogg|opus|webm|aac)$/i.test(x));if(files.length!==1)throw new Error('Не найден единственный исходник');return path.join(targetDir,files[0]);
 }
 class Worker {
-  constructor({client,root,workerId,token,allowedHosts=[],ytDlp='',onStatus=()=>{},mvsep,downloadImpl=download,pollMs=15000}){Object.assign(this,{client,root,workerId,token,allowedHosts,ytDlp,onStatus,mvsep:mvsep||new MVSEPClient(token),download:downloadImpl,pollMs});this.running=false;}
+  constructor({client,root,projectRoot,workerId,token,allowedHosts=[],ytDlp='',onStatus=()=>{},mvsep,downloadImpl=download,pollMs=15000}){Object.assign(this,{client,root,projectRoot:projectRoot||path.join(root,'Projects'),workerId,token,allowedHosts,ytDlp,onStatus,mvsep:mvsep||new MVSEPClient(token),download:downloadImpl,pollMs});this.running=false;}
   async runOnce(){if(this.running)throw new Error('Обработка уже запущена');
     if(!this.root)throw new Error('Выбери папку проектов');await fs.mkdir(this.root,{recursive:true});
     this.running=true;let job,heartbeat,leaseBusy=false;const controller=new AbortController();this.controller=controller;
@@ -61,8 +62,9 @@ class Worker {
         await checkpoint(step.key,{phase:'downloaded',hash:cp.hash,files:saved});all.push(...saved);
       }
       const manifest={schemaVersion:1,jobId:job.id,trackId:job.track_id,fence:job.fence,stage:job.plan.stage||'separate',files:all,instruments:job.plan.instruments};
-      await verifyManifest(this.root,manifest);await atomicJson(await rootedPath(this.root,attempt+'/manifest.json'),manifest);
-      await checkpoint('manifest',{...manifest,path:attempt+'/manifest.json'});await this.client.call('/finish',auth);this.onStatus(job.plan.stage==='download'?'Исходник скачан и проверен. Теперь можно запустить разделение.':'Разделение завершено. Файлы проверены; обновление Trello доступно в карточке.');return manifest;
+      await verifyManifest(this.root,manifest);if(job.plan.stage!=='download'){await this.client.call('/heartbeat',auth);manifest.project=await publishStems({root:this.root,projectRoot:this.projectRoot,job,files:all,signal:controller.signal});await checkpoint('project',manifest.project);}
+      await atomicJson(await rootedPath(this.root,attempt+'/manifest.json'),manifest);
+      await checkpoint('manifest',{...manifest,path:attempt+'/manifest.json'});await this.client.call('/finish',auth);this.onStatus(job.plan.stage==='download'?'Исходник скачан и проверен. Теперь можно запустить разделение.':'Готово: '+manifest.project.stems);return manifest;
     }catch(e){if(job&&!controller.signal.aborted)try{await this.client.call('/fail',{jobId:job.id,worker:this.workerId,fence:job.fence,error:e.message});}catch{}throw e;
     }finally{clearInterval(heartbeat);this.running=false;this.controller=null;}
   }

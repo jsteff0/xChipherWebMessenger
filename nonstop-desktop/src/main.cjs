@@ -20,7 +20,7 @@ function setupLoops(){clearInterval(loopTimer);clearInterval(mailTimer);
 async function runWorker(confirm=true){if(worker?.running)throw new Error('Этот компьютер уже обрабатывает песню');
   const snap=await client.call('/snapshot');const next=snap.jobs.find(j=>j.state==='queued'||j.state==='running'&&j.lease_until<=snap.serverTime);if(!next){status('Очередь пуста');return null;}
   if(confirm){const t=snap.tracks.find(t=>t.id===next.track_id);const d=await dialog.showMessageBox(win,{type:'question',message:next.plan.stage==='download'?'Скачать песню?':'Запустить разделение?',detail:`${t?.title}\n${next.plan.stage==='download'?'Будет скачан только исходник.':`Шагов MVSEP: ${next.plan.steps.length}. Сервис может списать кредиты.`}\nФайлы будут сохранены в выбранную папку проектов.`,buttons:['Запустить','Отмена'],defaultId:1,cancelId:1});if(d.response!==0)return {cancelled:true};}
-  worker=new Worker({client,root:settings.root,workerId:settings.workerId,token:secrets.mvsepToken,allowedHosts:settings.allowedHosts,ytDlp:settings.ytDlp,onStatus:status});
+  worker=new Worker({client,root:settings.root,projectRoot:settings.projectRoot,workerId:settings.workerId,token:secrets.mvsepToken,allowedHosts:settings.allowedHosts,ytDlp:settings.ytDlp,onStatus:status});
   worker.runOnce().then(async result=>{if(result&&settings.autoTrello&&secrets.trelloToken&&secrets.trelloKey){const snap=await client.call('/snapshot');const job=snap.jobs.find(j=>j.id===result.jobId);const preview=await trello().preview(result.trackId,job);await trello().apply(preview,job);}status(result?'Обработка завершена. Обнови очередь для результата.':'Очередь пуста');}).catch(e=>status(e.message));return {started:true};}
 async function start(){
   const dir=app.getPath('userData');await fsp.mkdir(dir,{recursive:true});
@@ -38,6 +38,7 @@ async function start(){
     const profile=JSON.parse(await fsp.readFile(profilePath,'utf8'));
     if(typeof profile.token!=='string'||profile.token.length<32||profile.token.length>256)throw new Error('Неверный файл подключения');
     const remote=new Client(profile.url,profile.token);await remote.call('/snapshot');
+    if(typeof profile.projectRoot==='string'){const projectRoot=path.resolve(profile.projectRoot);if(!(await fsp.stat(projectRoot)).isDirectory())throw new Error('Папка проектов не найдена');settings.projectRoot=projectRoot;}
     await saveSecrets({coordinatorToken:profile.token});settings.serverUrl=remote.url;await persistSettings();
   }
   if(settings.serverUrl&&secrets.coordinatorToken)client=new Client(settings.serverUrl,secrets.coordinatorToken);
@@ -56,6 +57,7 @@ async function start(){
     copyServerKey:()=>{if(!settings.serverUrl||!secrets.coordinatorToken)throw new Error('Сначала подключись к общей очереди');clipboard.writeText(secrets.coordinatorToken);return {copied:true};},
     openWorkspace:async()=>{if(!settings.serverUrl)throw new Error('Сначала подключись к общей очереди');const url=new URL(settings.serverUrl);url.pathname=url.pathname.replace(/\/api\/?$/,'');await shell.openExternal(url.href);return {ok:true};},
     localServer:async()=>{if(worker?.running)throw new Error('Дождись завершения задачи');settings.serverUrl='';client=local.client;await persistSettings();return safeSettings();},
+    pickProjectRoot:async()=>{if(worker?.running)throw new Error('Дождись завершения задачи');const r=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']});if(!r.canceled){settings.projectRoot=r.filePaths[0];await persistSettings();}return safeSettings();},
     pickRoot:async()=>{if(worker?.running)throw new Error('Дождись завершения задачи');const r=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']});if(!r.canceled){settings.root=r.filePaths[0];await persistSettings();}return safeSettings();},
     pickYtdlp:async()=>{const r=await dialog.showOpenDialog(win,{properties:['openFile']});if(!r.canceled){settings.ytDlp=r.filePaths[0];await persistSettings();}return safeSettings();},
     pickAudio:async a=>{const r=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Audio',extensions:['wav','mp3','flac','m4a','ogg','opus','webm','aac']}]});if(r.canceled)return null;
@@ -75,7 +77,7 @@ async function start(){
     connectGoogle:()=>connectGoogle({clientId:secrets.googleClientId,clientSecret:secrets.googleClientSecret,open:u=>shell.openExternal(u),save:saveSecrets}),
     gmail:()=>readNotices(secrets,saveSecrets,client),reviewEvent:a=>client.call('/event',{id:'review:'+a.id,kind:'gmail_reviewed',body:{source:a.id}}),
     openLink:async a=>{const u=new URL(a.url);if(u.protocol!=='https:'||!['trello.com','app.notion.com','www.notion.so','mail.google.com','github.com','mvsep.com','www.mvsep.com'].includes(u.hostname))throw new Error('Эта ссылка не разрешена');await shell.openExternal(u.href);return {ok:true};},
-    openProjects:async()=>{await fsp.mkdir(settings.root,{recursive:true});await shell.openPath(settings.root);return {ok:true};}
+    openProjects:async()=>{const folder=settings.projectRoot||path.join(settings.root,'Projects');await fsp.mkdir(folder,{recursive:true});await shell.openPath(folder);return {ok:true};}
   };
   for(const [name,fn]of Object.entries(handlers))ipcMain.handle('nonstop:'+name,async(e,a)=>{if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw new Error('Нет доступа');try{return {ok:true,data:await fn(a)}}catch(error){return {ok:false,error:error.message};}});
   await win.loadFile(path.join(__dirname,'../ui/index.html'));setupLoops();
