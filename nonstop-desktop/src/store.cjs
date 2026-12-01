@@ -46,16 +46,44 @@ class Store {
     if(this.one("SELECT id FROM jobs WHERE track_id=? AND state IN ('queued','running')",[trackId]))throw new Error('Сначала дождись завершения задачи');
     if(typeof source!=='string'||source.length>2000||!Array.isArray(labels)||labels.length>40||labels.some(x=>typeof x!=='string'||x.length>80))throw new Error('Некорректные настройки трека');
     this.run('UPDATE tracks SET source=?,labels=?,version=version+1 WHERE id=?',[source,JSON.stringify(labels),trackId]);return this.track(trackId);});}
-  queue(trackId,stage='separate'){return this.tx(()=>{const t=this.track(trackId);
-    if(!['download','separate'].includes(stage))throw new Error('Неизвестный этап');const p=stage==='download'?{stage,instruments:[],steps:[]}:{...plan(t.labels),stage};
-    if(!t.source)throw new Error('Укажи аудиофайл или прямую HTTPS-ссылку');
-    if(stage==='separate'&&!p.steps.length)throw new Error('Сначала назначь метки инструментов');
-    const old=this.one('SELECT * FROM jobs WHERE job_key=?',[jobKey(t,stage)]);if(old)return this.decodeJob(old);
-    if(this.one("SELECT id FROM jobs WHERE track_id=? AND state IN ('queued','running')",[trackId]))throw new Error('У трека уже есть активная задача');
-    let source=t.source;if(stage==='separate'&&/^https:\/\//.test(source)){const downloaded=this.rows("SELECT * FROM jobs WHERE track_id=? AND state='done' ORDER BY created DESC",[trackId]).map(j=>this.decodeJob(j)).find(j=>j.plan.stage==='download'&&j.source===source&&j.checkpoints.input);if(!downloaded)throw new Error('Сначала скачай исходник отдельной кнопкой');source=downloaded.checkpoints.input.path;}
-    const job=crypto.randomUUID(),now=this.now();this.run('INSERT INTO jobs(id,track_id,job_key,state,plan,source,created,updated) VALUES(?,?,?,?,?,?,?,?)',[job,trackId,jobKey(t,stage),'queued',JSON.stringify(p),source,now,now]);
-    this.event('queued',trackId,{job});return this.decodeJob(this.one('SELECT * FROM jobs WHERE id=?',[job]));});}
-  clearQueue(){return this.tx(()=>{const queued=this.rows("SELECT id,checkpoints FROM jobs WHERE state='queued'");const removable=queued.filter(j=>Object.keys(JSON.parse(j.checkpoints||'{}')).every(key=>key==='input'));for(const j of removable)this.run("DELETE FROM jobs WHERE id=? AND state='queued'",[j.id]);return {removed:removable.length,protected:queued.length-removable.length};});}
+  queue(trackId,stage='separate'){
+    return this.tx(()=>{
+      const t=this.track(trackId);
+      if(!['download','separate'].includes(stage))throw new Error('Неизвестный этап');
+      const p=stage==='download'?{stage,instruments:[],steps:[]}:{...plan(t.labels),stage};
+      if(!t.source)throw new Error('Укажи аудиофайл или прямую HTTPS-ссылку');
+      if(stage==='separate'&&!p.steps.length)throw new Error('Сначала назначь метки инструментов');
+      let source=t.source;
+      if(stage==='separate'&&/^https:\/\//.test(source)){
+        const downloaded=this.rows("SELECT * FROM jobs WHERE track_id=? AND state='done' ORDER BY created DESC",[trackId]).map(j=>this.decodeJob(j)).find(j=>j.plan.stage==='download'&&j.source===source&&j.checkpoints.input);
+        if(!downloaded)throw new Error('Сначала скачай исходник отдельной кнопкой');
+        source=downloaded.checkpoints.input.path;
+      }
+      const key=jobKey(t,stage),safeToRebuild=j=>j.state==='attention'&&Object.keys(JSON.parse(j.checkpoints||'{}')).every(k=>k==='input');
+      const old=this.one('SELECT * FROM jobs WHERE job_key=?',[key]);
+      if(old){
+        if(stage==='separate'&&safeToRebuild(old)){
+          this.run("UPDATE jobs SET state='queued',plan=?,source=?,checkpoints='{}',error=NULL,worker=NULL,lease_until=NULL,updated=? WHERE id=? AND state='attention'",[JSON.stringify(p),source,this.now(),old.id]);
+          this.event('queued',trackId,{job:old.id,refreshed:true});
+          return this.decodeJob(this.one('SELECT * FROM jobs WHERE id=?',[old.id]));
+        }
+        return this.decodeJob(old);
+      }
+      if(this.one("SELECT id FROM jobs WHERE track_id=? AND state IN ('queued','running')",[trackId]))throw new Error('У трека уже есть активная задача. Открой «Очередь» и продолжи её.');
+      if(stage==='separate'){
+        const stale=this.rows("SELECT * FROM jobs WHERE track_id=? AND state='attention' ORDER BY updated DESC",[trackId]).map(j=>this.decodeJob(j)).find(j=>j.plan.stage===stage&&Object.keys(j.checkpoints||{}).every(k=>k==='input'));
+        if(stale){
+          this.run("UPDATE jobs SET job_key=?,state='queued',plan=?,source=?,checkpoints='{}',error=NULL,worker=NULL,lease_until=NULL,updated=? WHERE id=? AND state='attention'",[key,JSON.stringify(p),source,this.now(),stale.id]);
+          this.event('queued',trackId,{job:stale.id,refreshed:true});
+          return this.decodeJob(this.one('SELECT * FROM jobs WHERE id=?',[stale.id]));
+        }
+      }
+      const job=crypto.randomUUID(),now=this.now();
+      this.run('INSERT INTO jobs(id,track_id,job_key,state,plan,source,created,updated) VALUES(?,?,?,?,?,?,?,?)',[job,trackId,key,'queued',JSON.stringify(p),source,now,now]);
+      this.event('queued',trackId,{job});
+      return this.decodeJob(this.one('SELECT * FROM jobs WHERE id=?',[job]));
+    });
+  }
   decodeJob(j){return j?{...j,plan:JSON.parse(j.plan),checkpoints:JSON.parse(j.checkpoints)}:null;}
   claim(worker){requireText(worker,100);return this.tx(()=>{
     const now=this.now();

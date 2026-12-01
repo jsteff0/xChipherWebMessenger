@@ -14,11 +14,43 @@ class PgStore {
     if((await c.query("SELECT id FROM n2k_jobs WHERE track_id=$1 AND state IN ('queued','running')",[trackId])).rowCount)throw new Error('Дождись завершения задачи');
     if(typeof source!=='string'||source.length>2000||!Array.isArray(labels)||labels.length>40||labels.some(x=>typeof x!=='string'||x.length>80))throw new Error('Некорректные настройки трека');
     await c.query('UPDATE n2k_tracks SET source=$1,labels=$2,version=version+1 WHERE id=$3',[source,JSON.stringify(labels),trackId]);return this.track(trackId,c);});}
-  async queue(trackId,stage='separate'){return this.tx(async c=>{const t=await this.track(trackId,c,true);if(!['download','separate'].includes(stage))throw new Error('Неизвестный этап');const p=stage==='download'?{stage,instruments:[],steps:[]}:{...plan(t.labels),stage};if(!t.source||(stage==='separate'&&!p.steps.length))throw new Error('Укажи источник и инструменты');
-    const old=(await c.query('SELECT * FROM n2k_jobs WHERE job_key=$1',[jobKey(t,stage)])).rows[0];if(old)return this.decode(old);
-    if((await c.query("SELECT id FROM n2k_jobs WHERE track_id=$1 AND state IN ('queued','running')",[trackId])).rowCount)throw new Error('У трека уже есть активная задача');
-    let source=t.source;if(stage==='separate'&&/^https:\/\//.test(source)){const downloaded=(await c.query("SELECT * FROM n2k_jobs WHERE track_id=$1 AND state='done' ORDER BY created DESC",[trackId])).rows.find(j=>j.plan.stage==='download'&&j.source===source&&j.checkpoints.input);if(!downloaded)throw new Error('Сначала скачай исходник отдельной кнопкой');source=downloaded.checkpoints.input.path;}
-    const j=(await c.query("INSERT INTO n2k_jobs(id,track_id,job_key,state,plan,source) VALUES($1,$2,$3,'queued',$4,$5) RETURNING *",[crypto.randomUUID(),trackId,jobKey(t,stage),JSON.stringify(p),source])).rows[0];await this.event(c,'queued',trackId,{job:j.id});return this.decode(j);});}
+  async queue(trackId,stage='separate'){
+    return this.tx(async c=>{
+      const t=await this.track(trackId,c,true);
+      if(!['download','separate'].includes(stage))throw new Error('Неизвестный этап');
+      const p=stage==='download'?{stage,instruments:[],steps:[]}:{...plan(t.labels),stage};
+      if(!t.source||(stage==='separate'&&!p.steps.length))throw new Error('Укажи источник и инструменты');
+      let source=t.source;
+      if(stage==='separate'&&/^https:\/\//.test(source)){
+        const completed=(await c.query("SELECT * FROM n2k_jobs WHERE track_id=$1 AND state='done' ORDER BY created DESC",[trackId])).rows.find(j=>j.plan.stage==='download'&&j.source===source&&j.checkpoints.input);
+        if(!completed)throw new Error('Сначала скачай исходник отдельной кнопкой');
+        source=completed.checkpoints.input.path;
+      }
+      const key=jobKey(t,stage),safeToRebuild=j=>j.state==='attention'&&Object.keys(j.checkpoints||{}).every(k=>k==='input');
+      const old=(await c.query('SELECT * FROM n2k_jobs WHERE job_key=$1 FOR UPDATE',[key])).rows[0];
+      if(old){
+        if(stage==='separate'&&safeToRebuild(old)){
+          const rebuilt=(await c.query("UPDATE n2k_jobs SET state='queued',plan=$1,source=$2,checkpoints='{}'::jsonb,error=NULL,worker=NULL,lease_until=NULL,updated=floor(extract(epoch from clock_timestamp())*1000) WHERE id=$3 AND state='attention' RETURNING *",[p,source,old.id])).rows[0];
+          await this.event(c,'queued',trackId,{job:old.id,refreshed:true});
+          return this.decode(rebuilt);
+        }
+        return this.decode(old);
+      }
+      const active=(await c.query("SELECT id FROM n2k_jobs WHERE track_id=$1 AND state IN ('queued','running') FOR UPDATE",[trackId])).rowCount;
+      if(active)throw new Error('У трека уже есть активная задача. Открой «Очередь» и продолжи её.');
+      if(stage==='separate'){
+        const stale=(await c.query("SELECT * FROM n2k_jobs WHERE track_id=$1 AND state='attention' ORDER BY updated DESC FOR UPDATE",[trackId])).rows.find(j=>j.plan.stage===stage&&Object.keys(j.checkpoints||{}).every(k=>k==='input'));
+        if(stale){
+          const rebuilt=(await c.query("UPDATE n2k_jobs SET job_key=$1,state='queued',plan=$2,source=$3,checkpoints='{}'::jsonb,error=NULL,worker=NULL,lease_until=NULL,updated=floor(extract(epoch from clock_timestamp())*1000) WHERE id=$4 AND state='attention' RETURNING *",[key,p,source,stale.id])).rows[0];
+          await this.event(c,'queued',trackId,{job:stale.id,refreshed:true});
+          return this.decode(rebuilt);
+        }
+      }
+      const j=(await c.query("INSERT INTO n2k_jobs(id,track_id,job_key,state,plan,source) VALUES($1,$2,$3,'queued',$4,$5) RETURNING *",[crypto.randomUUID(),trackId,key,JSON.stringify(p),source])).rows[0];
+      await this.event(c,'queued',trackId,{job:j.id});
+      return this.decode(j);
+    });
+  }
   async clearQueue(){return this.tx(async c=>{const queued=(await c.query("SELECT id,checkpoints FROM n2k_jobs WHERE state='queued' FOR UPDATE")).rows;const removable=queued.filter(j=>Object.keys(j.checkpoints||{}).every(key=>key==='input'));if(removable.length)await c.query("DELETE FROM n2k_jobs WHERE id=ANY($1::text[]) AND state='queued'",[removable.map(j=>j.id)]);return {removed:removable.length,protected:queued.length-removable.length};});}
   async claim(worker){requireText(worker,100);return this.tx(async c=>{
     // The database clock and row locks decide ownership across all Vercel instances.
