@@ -2,7 +2,7 @@ const crypto = require('node:crypto');
 const BOARD = '6b0dcd09dd0d48f1ce3a139e';
 const NOTION = '42858de4023481a8b197e11c038ed746';
 const aliases = {
-  bass:'Bass', бас:'Bass', vocal:'Vocal', vocals:'Vocal', вокал:'Vocal',
+  bass:'Bass', бас:'Bass', vocal:'Vocals', vocals:'Vocals', вокал:'Vocals', 'lead vocal':'Lead Vocal', 'lead vocals':'Lead Vocal',
   'back vocal':'Back Vocal', 'back vocals':'Back Vocal', piano:'Piano', пианино:'Piano',
   keys:'Keys', synth:'Synth', strings:'Strings', guitar:'Guitar', гитара:'Guitar',
   'lead guitar':'Lead Guitar', 'rhythm guitar':'Rhythm Guitar', brass:'Brass', other:'Other',
@@ -10,10 +10,13 @@ const aliases = {
   'hi-hat':'Hi-hat', hihat:'Hi-hat', 'hi hat':'Hi-hat', crash:'Crash', ride:'Ride'
 };
 const models = {
-  Bass:[41,{add_opt1:'4'}], Vocal:[40,{add_opt1:'81'}], 'Back Vocal':[49,{add_opt1:'6'}],
-  Piano:[29,{add_opt1:'5'}], Keys:[106,{}], Synth:[88,{}], Strings:[52,{add_opt1:'1'}],
-  Guitar:[31,{add_opt1:'7'}], 'Lead Guitar':[101,{add_opt1:'0'}], 'Rhythm Guitar':[101,{add_opt1:'0'}],
-  Brass:[107,{}], Other:[63,{}], Drums:[44,{add_opt1:'5'}],
+  // MVSEP render_id 63 is BS Roformer Multi: it returns vocals, bass, drums,
+  // guitar, piano and other in one request. Lead/back vocals use Karaoke.
+  Bass:[63,{}], Vocals:[63,{}],
+  'Lead Vocal':[49,{add_opt1:'6',add_opt2:'0'}], 'Back Vocal':[49,{add_opt1:'6',add_opt2:'0'}],
+  Piano:[63,{}], Keys:[106,{}], Synth:[88,{}], Strings:[52,{add_opt1:'1'}],
+  Guitar:[63,{}], 'Lead Guitar':[101,{add_opt1:'0'}], 'Rhythm Guitar':[101,{add_opt1:'0'}],
+  Brass:[107,{}], Other:[63,{}], Drums:[63,{}],
   Kick:[37,{add_opt1:'9',add_opt2:'0'}], Snare:[37,{add_opt1:'9',add_opt2:'0'}],
   Toms:[37,{add_opt1:'9',add_opt2:'0'}], 'Hi-hat':[37,{add_opt1:'9',add_opt2:'0'}],
   Crash:[37,{add_opt1:'9',add_opt2:'0'}], Ride:[37,{add_opt1:'9',add_opt2:'0'}]
