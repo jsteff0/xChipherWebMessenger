@@ -55,6 +55,7 @@ class Store {
     let source=t.source;if(stage==='separate'&&/^https:\/\//.test(source)){const downloaded=this.rows("SELECT * FROM jobs WHERE track_id=? AND state='done' ORDER BY created DESC",[trackId]).map(j=>this.decodeJob(j)).find(j=>j.plan.stage==='download'&&j.source===source&&j.checkpoints.input);if(!downloaded)throw new Error('Сначала скачай исходник отдельной кнопкой');source=downloaded.checkpoints.input.path;}
     const job=crypto.randomUUID(),now=this.now();this.run('INSERT INTO jobs(id,track_id,job_key,state,plan,source,created,updated) VALUES(?,?,?,?,?,?,?,?)',[job,trackId,jobKey(t,stage),'queued',JSON.stringify(p),source,now,now]);
     this.event('queued',trackId,{job});return this.decodeJob(this.one('SELECT * FROM jobs WHERE id=?',[job]));});}
+  clearQueue(){return this.tx(()=>{const queued=this.rows("SELECT id,checkpoints FROM jobs WHERE state='queued'");const removable=queued.filter(j=>Object.keys(JSON.parse(j.checkpoints||'{}')).every(key=>key==='input'));for(const j of removable)this.run("DELETE FROM jobs WHERE id=? AND state='queued'",[j.id]);return {removed:removable.length,protected:queued.length-removable.length};});}
   decodeJob(j){return j?{...j,plan:JSON.parse(j.plan),checkpoints:JSON.parse(j.checkpoints)}:null;}
   claim(worker){requireText(worker,100);return this.tx(()=>{
     const now=this.now();

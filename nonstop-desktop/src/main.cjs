@@ -75,7 +75,7 @@ async function start(){
     pickAudio:async a=>{const r=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'Audio',extensions:['wav','mp3','flac','m4a','ogg','opus','webm','aac']}]});if(r.canceled)return null;
       const stat=await fsp.stat(r.filePaths[0]);if(stat.size>536870912)throw new Error('Файл больше 512 МБ');await fsp.mkdir(settings.root,{recursive:true});
       const hash=await sha256(r.filePaths[0]);const rel=`Inputs/${hash.slice(0,16)}${path.extname(r.filePaths[0]).toLowerCase()}`;const dest=await rootedPath(settings.root,rel);await fsp.mkdir(path.dirname(dest),{recursive:true});if(!fs.existsSync(dest))await fsp.copyFile(r.filePaths[0],dest);return rel;},
-    updateTrack:a=>client.call('/track',a),queue:a=>client.call('/queue',a),retry:a=>client.call('/retry',a),recover:a=>client.call('/recover',a),
+    updateTrack:a=>client.call('/track',a),queue:a=>client.call('/queue',a),clearQueue:()=>client.call('/queue/clear',{}),retry:a=>client.call('/retry',a),recover:a=>client.call('/recover',a),
     runWorker:()=>runWorker(true),stopWorker:()=>{worker?.stop();return {ok:true};},
     importTrello:async()=>{const tracks=await trello().readBoard();return client.call('/import',{tracks});},
     previewTrello:async a=>{const snap=await client.call('/snapshot');const job=snap.jobs.find(j=>j.id===a.jobId);lastPreview=await trello().preview(a.trackId,job);return lastPreview;},

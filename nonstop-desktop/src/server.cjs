@@ -8,7 +8,7 @@ async function createServer({file,token,host='127.0.0.1',port=0,seed,allowRemote
   if(!['127.0.0.1','::1'].includes(host)&&!allowRemote)throw new Error('Внешний доступ включается только за HTTPS-прокси');
   const store=await Store.open(file,{seed});
   const routes={
-    '/queue':a=>store.queue(a.trackId,a.stage),'/claim':a=>store.claim(a.worker),'/heartbeat':a=>store.heartbeat(a),
+    '/queue':a=>store.queue(a.trackId,a.stage),'/queue/clear':()=>store.clearQueue(),'/claim':a=>store.claim(a.worker),'/heartbeat':a=>store.heartbeat(a),
     '/checkpoint':a=>store.checkpoint(a),'/finish':a=>store.finish(a),'/fail':a=>store.fail(a),
     '/retry':a=>store.retry(a.jobId),'/recover':a=>store.recover(a),'/track':a=>store.updateTrack(a),
     '/import':a=>store.importTracks(a.tracks),'/payment':a=>store.addPayment(a),

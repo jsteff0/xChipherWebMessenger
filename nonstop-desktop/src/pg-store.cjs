@@ -19,6 +19,7 @@ class PgStore {
     if((await c.query("SELECT id FROM n2k_jobs WHERE track_id=$1 AND state IN ('queued','running')",[trackId])).rowCount)throw new Error('У трека уже есть активная задача');
     let source=t.source;if(stage==='separate'&&/^https:\/\//.test(source)){const downloaded=(await c.query("SELECT * FROM n2k_jobs WHERE track_id=$1 AND state='done' ORDER BY created DESC",[trackId])).rows.find(j=>j.plan.stage==='download'&&j.source===source&&j.checkpoints.input);if(!downloaded)throw new Error('Сначала скачай исходник отдельной кнопкой');source=downloaded.checkpoints.input.path;}
     const j=(await c.query("INSERT INTO n2k_jobs(id,track_id,job_key,state,plan,source) VALUES($1,$2,$3,'queued',$4,$5) RETURNING *",[crypto.randomUUID(),trackId,jobKey(t,stage),JSON.stringify(p),source])).rows[0];await this.event(c,'queued',trackId,{job:j.id});return this.decode(j);});}
+  async clearQueue(){return this.tx(async c=>{const queued=(await c.query("SELECT id,checkpoints FROM n2k_jobs WHERE state='queued' FOR UPDATE")).rows;const removable=queued.filter(j=>Object.keys(j.checkpoints||{}).every(key=>key==='input'));if(removable.length)await c.query("DELETE FROM n2k_jobs WHERE id=ANY($1::text[]) AND state='queued'",[removable.map(j=>j.id)]);return {removed:removable.length,protected:queued.length-removable.length};});}
   async claim(worker){requireText(worker,100);return this.tx(async c=>{
     // The database clock and row locks decide ownership across all Vercel instances.
     const j=(await c.query(`WITH candidate AS (

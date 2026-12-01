@@ -15,7 +15,7 @@ module.exports=async function handler(req,res){
     const a=typeof req.body==='string'?JSON.parse(req.body):req.body||{};if(JSON.stringify(a).length>1000000||!a||typeof a!=='object'||Array.isArray(a))throw new Error('Некорректный запрос');
     const routes={
       '/revision':()=>store.recordRevision(a),'/revision/done':()=>store.closeRevision(a),
-      '/queue':()=>store.queue(a.trackId,a.stage),'/claim':()=>store.claim(a.worker),'/heartbeat':()=>store.heartbeat(a),'/checkpoint':()=>store.checkpoint(a),'/finish':()=>store.finish(a),'/fail':()=>store.fail(a),'/retry':()=>store.retry(a.jobId),'/recover':()=>store.recover(a),'/track':()=>store.updateTrack(a),'/import':()=>store.importTracks(a.tracks),'/payment':()=>store.addPayment(a),'/event':()=>store.recordEvent(a),
+      '/queue':()=>store.queue(a.trackId,a.stage),'/queue/clear':()=>store.clearQueue(),'/claim':()=>store.claim(a.worker),'/heartbeat':()=>store.heartbeat(a),'/checkpoint':()=>store.checkpoint(a),'/finish':()=>store.finish(a),'/fail':()=>store.fail(a),'/retry':()=>store.retry(a.jobId),'/recover':()=>store.recover(a),'/track':()=>store.updateTrack(a),'/import':()=>store.importTracks(a.tracks),'/payment':()=>store.addPayment(a),'/event':()=>store.recordEvent(a),
       '/effect/begin':async()=>({reserved:await store.beginEffect(String(a.key).slice(0,300))}),'/effect/done':async()=>{await store.completeEffect(String(a.key),a.result);return {ok:true};}
     };
     if(!Object.hasOwn(routes,route)){res.statusCode=404;return res.end('{}');}res.end(JSON.stringify(await routes[route]()));
