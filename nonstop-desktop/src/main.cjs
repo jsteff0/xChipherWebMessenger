@@ -80,7 +80,7 @@ async function start(){
     openProjects:async()=>{const folder=settings.projectRoot||path.join(settings.root,'Projects');await fsp.mkdir(folder,{recursive:true});await shell.openPath(folder);return {ok:true};}
   };
   for(const [name,fn]of Object.entries(handlers))ipcMain.handle('nonstop:'+name,async(e,a)=>{if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw new Error('Нет доступа');try{return {ok:true,data:await fn(a)}}catch(error){return {ok:false,error:error.message};}});
-  await win.loadFile(path.join(__dirname,'../ui/index.html'));setupLoops();
+  await win.loadFile(path.join(__dirname,'../ui/index.html'),{query:smoke?{view:'queue'}:{}});setupLoops();
   if(smoke){await new Promise(r=>setTimeout(r,1500));const js=`({title:document.title,tracks:document.querySelectorAll('[data-track]').length,body:document.body.innerText,api:typeof window.nonstop.snapshot,node:typeof require})`;const state=await win.webContents.executeJavaScript(js);await fsp.writeFile(path.join(dir,'ui-state.json'),JSON.stringify(state,null,2));await fsp.writeFile(path.join(dir,'preview.png'),(await win.webContents.capturePage()).toPNG());app.quit();}
 }
 app.on('second-instance',()=>{win?.show();win?.focus();});
