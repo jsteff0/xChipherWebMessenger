@@ -1,8 +1,9 @@
 const {app,BrowserWindow,ipcMain,dialog,shell,safeStorage,clipboard}=require('electron');
 const fs=require('node:fs');const fsp=require('node:fs/promises');const path=require('node:path');const crypto=require('node:crypto');const os=require('node:os');
 const {createServer,Client}=require('./server.cjs');const {Worker}=require('./worker.cjs');const {Trello}=require('./trello.cjs');const {Notion,document}=require('./notion.cjs');const {schedule,models,BOARD}=require('./domain.cjs');const {rootedPath,sha256}=require('./files.cjs');const {connectGoogle,readNotices}=require('./gmail.cjs');
+const progressView=process.argv.includes('--progress-view');if(progressView)app.setPath('userData',path.join(app.getPath('userData'),'ProgressViewer'));
 const smoke=process.argv.includes('--smoke-test');if(smoke)app.setPath('userData',path.resolve(process.env.NONSTOP_SMOKE_DIR||'./.smoke'));
-if(!app.requestSingleInstanceLock()){app.quit();}else app.whenReady().then(start).catch(e=>{console.error(e.message);app.exit(1);});
+if(!app.requestSingleInstanceLock()){app.quit();}else app.whenReady().then(progressView?startProgress:start).catch(e=>{console.error(e.message);app.exit(1);});
 let win,local,client,settings,secrets={},worker,lastPreview,lastPlan,loopTimer,mailTimer,mailBusy=false;
 const configFile=()=>path.join(app.getPath('userData'),'settings.json'),secretFile=()=>path.join(app.getPath('userData'),'credentials.enc');
 function status(message){if(win&&!win.isDestroyed())win.webContents.send('nonstop:status',String(message));}
@@ -22,6 +23,17 @@ async function runWorker(confirm=true){if(worker?.running)throw new Error('Эт�
   if(confirm){const t=snap.tracks.find(t=>t.id===next.track_id);const d=await dialog.showMessageBox(win,{type:'question',message:next.plan.stage==='download'?'Скачать песню?':'Запустить разделение?',detail:`${t?.title}\n${next.plan.stage==='download'?'Будет скачан только исходник.':`Шагов MVSEP: ${next.plan.steps.length}. Сервис может списать кредиты.`}\nФайлы будут сохранены в выбранную папку проектов.`,buttons:['Запустить','Отмена'],defaultId:1,cancelId:1});if(d.response!==0)return {cancelled:true};}
   worker=new Worker({client,root:settings.root,projectRoot:settings.projectRoot,workerId:settings.workerId,token:secrets.mvsepToken,allowedHosts:settings.allowedHosts,ytDlp:settings.ytDlp,onStatus:status});
   worker.runOnce().then(async result=>{if(result&&settings.autoTrello&&secrets.trelloToken&&secrets.trelloKey){const snap=await client.call('/snapshot');const job=snap.jobs.find(j=>j.id===result.jobId);const preview=await trello().preview(result.trackId,job);await trello().apply(preview,job);}status(result?'Обработка завершена. Обнови очередь для результата.':'Очередь пуста');}).catch(e=>status(e.message));return {started:true};}
+async function startProgress(){
+ const arg=process.argv.find(x=>x.startsWith('--connection-profile='));if(!arg)throw new Error('Не задан файл подключения');
+ const profilePath=path.resolve(arg.slice('--connection-profile='.length));if((await fsp.stat(profilePath)).size>8192)throw new Error('Неверный файл подключения');
+ const profile=JSON.parse(await fsp.readFile(profilePath,'utf8'));if(typeof profile.token!=='string'||profile.token.length<32||profile.token.length>256)throw new Error('Неверный ключ подключения');
+ const remote=new Client(profile.url,profile.token);await remote.call('/snapshot');
+ win=new BrowserWindow({width:1060,height:940,minWidth:750,minHeight:600,backgroundColor:'#101315',title:'Nonstop2k · Прогресс разделения',webPreferences:{preload:path.join(__dirname,'progress-preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+ win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',e=>e.preventDefault());
+ ipcMain.handle('nonstop:progress-snapshot',async e=>{if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw new Error('Нет доступа');try{return {ok:true,data:await remote.call('/snapshot')}}catch(error){return {ok:false,error:error.message}}});
+ await win.loadFile(path.join(__dirname,'../ui/progress-window.html'));
+ if(smoke){await new Promise(r=>setTimeout(r,6000));const dir=app.getPath('userData');await fsp.mkdir(dir,{recursive:true});await fsp.writeFile(path.join(dir,'ui-state.json'),JSON.stringify(await win.webContents.executeJavaScript('({body:document.body.innerText,rows:document.querySelectorAll(".stem-row").length,bars:document.querySelectorAll("progress").length,node:typeof require,writeApi:typeof window.nonstop})')));await fsp.writeFile(path.join(dir,'preview.png'),(await win.webContents.capturePage()).toPNG());app.quit();}
+}
 async function start(){
   const dir=app.getPath('userData');await fsp.mkdir(dir,{recursive:true});
   const bundledDownloader=path.join(__dirname,'../bin',process.platform==='win32'?'yt-dlp.exe':'yt-dlp_macos');
@@ -81,7 +93,7 @@ async function start(){
   };
   for(const [name,fn]of Object.entries(handlers))ipcMain.handle('nonstop:'+name,async(e,a)=>{if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame)throw new Error('Нет доступа');try{return {ok:true,data:await fn(a)}}catch(error){return {ok:false,error:error.message};}});
   await win.loadFile(path.join(__dirname,'../ui/index.html'),{query:smoke?{view:'queue'}:{}});setupLoops();
-  if(smoke){await new Promise(r=>setTimeout(r,1500));const js=`({title:document.title,tracks:document.querySelectorAll('[data-track]').length,body:document.body.innerText,api:typeof window.nonstop.snapshot,node:typeof require})`;const state=await win.webContents.executeJavaScript(js);await fsp.writeFile(path.join(dir,'ui-state.json'),JSON.stringify(state,null,2));await fsp.writeFile(path.join(dir,'preview.png'),(await win.webContents.capturePage()).toPNG());app.quit();}
+  if(smoke){await new Promise(r=>setTimeout(r,Math.min(10000,Number(process.env.NONSTOP_SMOKE_MS)||1500)));const js=`({title:document.title,tracks:document.querySelectorAll('[data-track]').length,body:document.body.innerText,api:typeof window.nonstop.snapshot,node:typeof require})`;const state=await win.webContents.executeJavaScript(js);await fsp.writeFile(path.join(dir,'ui-state.json'),JSON.stringify(state,null,2));await fsp.writeFile(path.join(dir,'preview.png'),(await win.webContents.capturePage()).toPNG());app.quit();}
 }
 app.on('second-instance',()=>{win?.show();win?.focus();});
 app.on('window-all-closed',()=>app.quit());

@@ -19,5 +19,8 @@ function jobProgress(job,now=Date.now()){
  else if(job.state==='running')headline=isDownload?'Скачивание исходника':active?(active.state==='sending'?'Отправка: ':'MVSEP: ')+(active.names.join(', ')||'разделение'):complete===total&&total?'Сохранение Stems в папку проекта':checkpoints.input?'Подготовка следующей обработки':'Проверка исходника';
  return {steps,rows,complete,total,percent:total?Math.round(100*complete/total):job.state==='done'?100:0,headline,files:steps.reduce((n,s)=>n+s.files,0),stale,isDownload,finished:job.state==='done',elapsedMs:Math.max(0,now-Number(job.created||now))};
 }
-return {routes,jobProgress};
+const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function render(job,now=Date.now()){const p=jobProgress(job,now);const minutes=Math.floor(p.elapsedMs/60000),seconds=Math.floor(p.elapsedMs/1000)%60;
+ return `<div class="job-progress"><div class="progress-summary"><b>${escape(p.headline)}</b><span>${p.isDownload?'Исходник':`${p.complete} из ${p.total} обработок · ${p.percent}%`}</span></div><progress max="100" value="${p.percent}" aria-label="Завершённые обработки MVSEP"></progress><div class="progress-meta">${p.files?`Скачано файлов: ${p.files} · `:''}С добавления: ${minutes} мин ${seconds} с</div><div class="stem-grid">${p.rows.map(r=>`<div class="stem-row ${r.state}"><span class="stem-icon" aria-hidden="true">${r.state==='done'?'✓':r.state==='attention'?'!':['processing','sending'].includes(r.state)?'◌':'○'}</span><b>${escape(r.name)}</b><span>${escape(r.label)}</span></div>`).join('')}</div>${p.steps.some(x=>x.names.length>1)?'<p class="progress-note">Некоторые инструменты выделяются одним общим запросом MVSEP.</p>':''}${!p.isDownload&&!p.finished?'<p class="progress-note">Полоса показывает завершённые обработки. Точный процент внутри MVSEP недоступен. После всех шагов файлы сохранятся в Stems.</p>':''}</div>`;}
+return {routes,jobProgress,render};
 });
