@@ -10,8 +10,9 @@ export const load: PageServerLoad = ({ cookies, setHeaders }) => {
 export const actions: Actions = {
   login: async ({ request, cookies }) => {
     if (Number(request.headers.get('content-length')) > 2048) return fail(400, { error: 'Слишком большой запрос' });
-    const form = await request.formData(), key = String(form.get('key') ?? '');
-    if (key.length > 256 || !matches(key)) return fail(401, { error: 'Доступ не подтверждён' });
+    const form = await request.formData(), key = String(form.get('key') ?? '').trim();
+    if (!key) return fail(400, { error: 'Вставь ключ Nonstop2k из приложения: «Подключения» → «Скопировать ключ для сайта / Windows».' });
+    if (key.length > 256 || !matches(key)) return fail(401, { error: 'Ключ не подошёл. Скопируй ключ Nonstop2k из приложения и вставь его целиком.' });
     cookies.set(cookieName, session(), { path: '/nonstop', httpOnly: true, secure: !dev, sameSite: 'strict', maxAge: 8 * 3600 });
     redirect(303, '/nonstop');
   },

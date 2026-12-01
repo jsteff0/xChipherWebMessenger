@@ -34,7 +34,10 @@
   {#if !data.configured}
     <p>Раздел подготовлен. Для запуска нужно подключить Postgres и задать ключ доступа в настройках Vercel.</p>
   {:else if !data.authenticated}
-    <p>Закрытый раздел музыкального производства.</p><form method="POST" action="?/login" class="login"><label>Ключ доступа<input name="key" type="password" autocomplete="current-password" maxlength="256" required/></label><button>Войти</button></form>{#if form?.error}<p role="alert">{form.error}</p>{/if}
+    <p>Закрытый раздел музыкального производства.</p>
+    <p class="hint" id="login-help">Для входа нужен ключ Nonstop2k. В приложении открой «Подключения» → «Скопировать ключ для сайта / Windows», затем вставь его сюда.</p>
+    <form method="POST" action="?/login" class="login" novalidate><label>Ключ Nonstop2k<input name="key" type="password" autocomplete="current-password" placeholder="Вставь ключ из приложения" aria-describedby="login-help" maxlength="256" required/></label><button type="submit">Войти</button></form>
+    {#if form?.error}<p role="alert">{form.error}</p>{/if}
   {:else}
     <div class="toolbar"><span>{tracks.length} песен · {jobs.filter(j => j.state === 'running').length} в обработке</span><button disabled={busy} onclick={() => run(refresh)}>Обновить</button></div>
     <p class="hint">Общая очередь для Mac и Windows. Загрузка и MVSEP выполняются подключённым обработчиком. Trello и Notion подключаются в приложении.</p>
