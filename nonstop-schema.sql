@@ -1,0 +1,10 @@
+BEGIN;
+CREATE TABLE IF NOT EXISTS n2k_tracks(id text PRIMARY KEY,title text NOT NULL,url text NOT NULL,status text NOT NULL,labels jsonb NOT NULL DEFAULT '[]',due text,source text NOT NULL DEFAULT '',version integer NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS n2k_jobs(id text PRIMARY KEY,track_id text NOT NULL REFERENCES n2k_tracks(id),job_key text NOT NULL UNIQUE,state text NOT NULL,worker text,lease_until bigint,fence integer NOT NULL DEFAULT 0,plan jsonb NOT NULL,source text NOT NULL,checkpoints jsonb NOT NULL DEFAULT '{}',error text,created bigint NOT NULL DEFAULT floor(extract(epoch from clock_timestamp())*1000),updated bigint NOT NULL DEFAULT floor(extract(epoch from clock_timestamp())*1000));
+CREATE INDEX IF NOT EXISTS n2k_jobs_claim ON n2k_jobs(state,created);
+CREATE UNIQUE INDEX IF NOT EXISTS n2k_one_active_job ON n2k_jobs(track_id) WHERE state IN ('queued','running');
+CREATE TABLE IF NOT EXISTS n2k_events(id text PRIMARY KEY,kind text NOT NULL,track_id text,body jsonb NOT NULL,created bigint NOT NULL DEFAULT floor(extract(epoch from clock_timestamp())*1000));
+CREATE TABLE IF NOT EXISTS n2k_payments(id text PRIMARY KEY,track_id text NOT NULL REFERENCES n2k_tracks(id),kind text NOT NULL CHECK(kind IN ('earned','paid','adjustment')),minor bigint NOT NULL,currency text NOT NULL CHECK(currency ~ '^[A-Z]{3}$'),note text NOT NULL,created bigint NOT NULL DEFAULT floor(extract(epoch from clock_timestamp())*1000),external_key text UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS n2k_effects(key text PRIMARY KEY,status text NOT NULL,result jsonb,created bigint NOT NULL DEFAULT floor(extract(epoch from clock_timestamp())*1000));
+CREATE TABLE IF NOT EXISTS n2k_revisions(id text PRIMARY KEY,track_id text NOT NULL REFERENCES n2k_tracks(id),note text NOT NULL,source_event text UNIQUE,status text NOT NULL DEFAULT 'open' CHECK(status IN ('open','done')),created bigint NOT NULL DEFAULT floor(extract(epoch from clock_timestamp())*1000));
+COMMIT;

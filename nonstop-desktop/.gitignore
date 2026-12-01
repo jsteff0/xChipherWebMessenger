@@ -1,0 +1,8 @@
+node_modules/
+build/
+.smoke/
+.env
+*.enc
+*.sqlite*
+state/
+bin/
