@@ -33,7 +33,8 @@ class PgStore {
     }
     const key=jobKey(t,stage),safe=j=>['queued','attention'].includes(j.state)&&Object.keys(j.checkpoints||{}).every(k=>k==='input');
     const old=(await c.query('SELECT * FROM n2k_jobs WHERE job_key=$1 FOR UPDATE',[key])).rows[0];
-    if(old){
+    const retryDownload=stage==='download'&&old&&(old.state==='done'||(old.state==='attention'&&safe(old)));
+    if(old&&!retryDownload){
       if(stage==='separate'&&safe(old)){
         const refreshed=(await c.query("UPDATE n2k_jobs SET state='queued',plan=$1,source=$2,checkpoints='{}'::jsonb,error=NULL,worker=NULL,lease_until=NULL,updated=floor(extract(epoch from clock_timestamp())*1000) WHERE id=$3 AND state IN ('queued','attention') RETURNING *",[p,source,old.id])).rows[0];
         await this.event(c,'queued',trackId,{job:old.id,refreshed:true});
@@ -51,7 +52,9 @@ class PgStore {
         return this.decode(refreshed);
       }
     }
-    const j=(await c.query("INSERT INTO n2k_jobs(id,track_id,job_key,state,plan,source) VALUES($1,$2,$3,'queued',$4,$5) RETURNING *",[crypto.randomUUID(),trackId,key,JSON.stringify(p),source])).rows[0];
+    const jobId=crypto.randomUUID();
+    const newKey=retryDownload?crypto.createHash('sha256').update(key+':'+jobId).digest('hex'):key;
+    const j=(await c.query("INSERT INTO n2k_jobs(id,track_id,job_key,state,plan,source) VALUES($1,$2,$3,'queued',$4,$5) RETURNING *",[jobId,trackId,newKey,JSON.stringify(p),source])).rows[0];
     await this.event(c,'queued',trackId,{job:j.id});
     return this.decode(j);
   });}
